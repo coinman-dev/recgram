@@ -5,8 +5,9 @@
 # архив для бэкапа нёс только исходники и то, без чего не собрать APK.
 #
 # ХРАНИТСЯ (не трогаем):
-#   - весь код, подмодули (TMessagesProj/jni/…, TMessagesProj_Modules/media),
-#     recgram/ (скрипты, recgram/awg), gradle/ и gradlew;
+#   - весь код, подмодули (TMessagesProj/jni/…, TMessagesProj_Modules/media) —
+#     пока не дан ключ --submodules; recgram/ (скрипты, recgram/awg), gradle/
+#     и gradlew;
 #   - secrets/ (ключ подписи recgram-release.jks и пароли к нему) и ссылка
 #     local.properties -> secrets/android-local.properties — без них APK не
 #     встанет поверх установленного;
@@ -35,11 +36,20 @@
 #             Xray-core), ~/.cache/recgram-awg.
 #             Общие кэши Gradle и Go (~/.gradle, ~/go) не трогаются — ими
 #             пользуются и другие проекты.
+#   --submodules  подмодули целиком: их рабочие каталоги (git submodule deinit)
+#             и их история в .git/modules. Без них APK не собрать, поэтому ключ —
+#             для копии, в которой не собирают (Windows: сборка идёт в WSL).
+#             Вернуть: git submodule update --init --recursive (скачает заново,
+#             около 600 МБ); в WSL-копии это делает сам build_apk.py.
+#             Если в подмодуле есть свои правки, новые файлы, git stash или
+#             выбран не тот коммит, что записан в репозитории, — подмодули
+#             остаются: такую работу скачиванием не вернуть.
 #
 # Использование:
 #   Tools/clean-artifacts.sh                   # ПРОБНЫЙ ПРОГОН — что уйдёт и сколько это
 #   Tools/clean-artifacts.sh --force           # собственно удалить артефакты
 #   Tools/clean-artifacts.sh --force --caches  # и кэши вне репозитория
+#   Tools/clean-artifacts.sh --force --submodules   # и подмодули (там, где не собирают)
 #   Tools/clean-artifacts.sh --archive [OUT]   # собрать лёгкий .tar.gz (ничего не удаляя)
 #                                              # по умолчанию — в ТЕКУЩИЙ каталог
 #   Tools/clean-artifacts.sh --archive --with-git [OUT]   # ...вместе с историей .git
@@ -112,6 +122,28 @@ ARCHIVE_EXTRA_EXCLUDES=("tmp" "builds" ".idea" "*.iml" "*.apk" "*.aab" "*.tar.gz
 
 human() { du -sh "$1" 2>/dev/null | cut -f1; }
 
+# Размер из килобайт в том же виде, что у du -h (для сумм по нескольким папкам).
+human_kb() {
+  local kb="$1"
+  if   [ "$kb" -ge 1048576 ]; then printf '%s.%sG' "$(( kb / 1048576 ))" "$(( kb % 1048576 * 10 / 1048576 ))"
+  elif [ "$kb" -ge 1024 ];    then printf '%sM' "$(( kb / 1024 ))"
+  else printf '%sK' "$kb"; fi
+}
+
+# Что в подмодулях пропадёт безвозвратно, если их удалить: по строке на причину.
+# Пусто — подмодули совпадают с тем, что записано в репозитории, и скачаются снова.
+submodule_blockers() {
+  { git submodule status --recursive 2>/dev/null || true; } \
+    | sed -n 's/^[+U][0-9a-f]* \([^ ]*\).*/\1 — выбран не тот коммит, что записан в репозитории/p'
+  git submodule foreach --quiet --recursive '
+    if [ -n "$(git status --porcelain 2>/dev/null | head -1)" ]; then
+      echo "$displaypath — свои правки или новые файлы"
+    fi
+    if git rev-parse -q --verify refs/stash >/dev/null 2>&1; then
+      echo "$displaypath — отложенные правки (git stash)"
+    fi' 2>/dev/null || true
+}
+
 usage() { sed -n '2,/^set -euo/p' "$SELF" | grep '^#' | sed 's/^# \{0,1\}//'; exit 0; }
 
 # Есть ли в папке файлы, которые хранит git (свой репозиторий или подмодуль).
@@ -137,6 +169,7 @@ MODE="dry"          # dry | force | archive
 WITH_GIT=0
 NO_SECRETS=0
 DO_CACHES=0
+DO_SUBMODULES=0
 OUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -145,6 +178,7 @@ while [ $# -gt 0 ]; do
     --with-git)   WITH_GIT=1 ;;
     --no-secrets) NO_SECRETS=1 ;;
     --caches)     DO_CACHES=1 ;;
+    --submodules) DO_SUBMODULES=1 ;;
     -h|--help)    usage ;;
     -*)           echo "неизвестный ключ: $1" >&2; exit 2 ;;
     *)            OUT="$1" ;;   # позиционный → путь архива
@@ -241,6 +275,45 @@ for pat in "${BUILT_BIN_GLOBS[@]}"; do
 done
 shopt -u nullglob
 
+# Подмодули: рабочие каталоги и история в .git/modules. Это не мусор — без них
+# APK не собрать, — но именно ими копии в Windows и в WSL различаются по размеру.
+# Удаляются только по --submodules: там, где не собирают, они лежат без дела.
+MODULES_DIR="$(git rev-parse --git-common-dir 2>/dev/null || echo .git)/modules"
+sub_total=0; sub_init=0; sub_kb=0; mod_kb=0
+while IFS= read -r p; do
+  [ -n "$p" ] || continue
+  sub_total=$(( sub_total + 1 ))
+  [ -e "$p/.git" ] || continue
+  sub_init=$(( sub_init + 1 ))
+  kb="$(du -sk "$p" 2>/dev/null | cut -f1)"
+  sub_kb=$(( sub_kb + ${kb:-0} ))
+done < <(git config -f .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null | cut -d' ' -f2-)
+if [ -d "$MODULES_DIR" ]; then
+  mod_kb="$(du -sk "$MODULES_DIR" 2>/dev/null | cut -f1)"; mod_kb="${mod_kb:-0}"
+fi
+
+sub_going=0         # подмодули показаны в списке на удаление
+sub_blockers=""
+if [ "$DO_SUBMODULES" -eq 1 ] && { [ "$sub_init" -gt 0 ] || [ -d "$MODULES_DIR" ]; }; then
+  sub_blockers="$(submodule_blockers)"
+  if [ -n "$sub_blockers" ]; then
+    note "" "подмодули — остаются: в них есть работа, которую не вернуть скачиванием:"
+    printf '%s\n' "$sub_blockers" | sed 's/^/              /'
+  else
+    found=1
+    sub_going=1
+    [ "$sub_init" -gt 0 ] && note "$(human_kb "$sub_kb")" "подмодули — рабочие каталоги ($sub_init из $sub_total)"
+    [ -d "$MODULES_DIR" ] && note "$(human_kb "$mod_kb")" "${MODULES_DIR}/ — история подмодулей"
+    total_kb=$(( total_kb + sub_kb + mod_kb ))
+    if [ "$MODE" = "force" ]; then
+      # Сначала deinit: он убирает рабочие каталоги и записи из .git/config. Если он
+      # не прошёл, историю не трогаем — иначе подмодули останутся без своего .git.
+      git submodule --quiet deinit -f --all
+      rm -rf -- "$MODULES_DIR"
+    fi
+  fi
+fi
+
 # __pycache__ по всему дереву.
 pyc_dirs=$(prune_find -type d -name __pycache__ -print 2>/dev/null)
 if [ -n "$pyc_dirs" ]; then
@@ -281,6 +354,14 @@ echo "Остаётся:"
 [ -d secrets ] && note "$(human secrets)" "secrets/ — ключ подписи и пароли"
 [ -d .ai ]     && note "$(human .ai)" ".ai/ — заметки и план"
 
+# Подмодули и история git: чем копии в Windows и в WSL различаются по размеру.
+if [ "$sub_going" -eq 0 ] && { [ "$sub_init" -gt 0 ] || [ -d "$MODULES_DIR" ]; }; then
+  note "$(human_kb $(( sub_kb + mod_kb )))" "подмодули — развёрнуто $sub_init из $sub_total, вместе с их историей в ${MODULES_DIR}/ (нужны для сборки; там, где не собирают, убрать: --submodules)"
+fi
+git_kb="$(du -sk .git 2>/dev/null | cut -f1)"; git_kb="${git_kb:-0}"
+[ -d "$MODULES_DIR" ] && git_kb=$(( git_kb - mod_kb ))
+[ "$git_kb" -gt 0 ] && note "$(human_kb "$git_kb")" ".git/ — история основного репозитория"
+
 # ── кэши вне репозитория ───────────────────────────────────────────────────
 if [ "$DO_CACHES" -eq 1 ]; then
   echo
@@ -297,11 +378,16 @@ fi
 
 if [ "$MODE" = "force" ]; then
   echo
-  echo "Удалено. ✓  (код, подмодули, secrets/, .ai/, builds/ на месте)"
+  if [ "$sub_going" -eq 1 ]; then
+    echo "Удалено. ✓  (код, secrets/, .ai/, builds/ на месте; подмодулей больше нет)"
+    echo "  вернуть подмодули: git submodule update --init --recursive  (скачает заново; в WSL это делает сам build_apk.py)"
+  else
+    echo "Удалено. ✓  (код, подмодули, secrets/, .ai/, builds/ на месте)"
+  fi
   echo "  вернуть сборку: python -I recgram/tools/build_apk.py  (первая сборка после чистки — около часа)"
 elif [ "$found" -ne 0 ] || [ "$DO_CACHES" -eq 1 ]; then
   echo
   echo "Это был ПРОБНЫЙ ПРОГОН — ничего не удалено."
-  echo "  удалить:            Tools/clean-artifacts.sh --force [--caches]"
+  echo "  удалить:            Tools/clean-artifacts.sh --force [--caches] [--submodules]"
   echo "  вместо этого архив: Tools/clean-artifacts.sh --archive"
 fi
