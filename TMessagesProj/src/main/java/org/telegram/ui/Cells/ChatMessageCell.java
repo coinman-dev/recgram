@@ -6245,7 +6245,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public MultiLayoutTypingAnimator botDraftTypingAnimator;
 
     private void setMessageContent(MessageObject messageObject, MessageObject.GroupedMessages groupedMessages, boolean bottomNear, boolean topNear, boolean firstInChat, boolean lastInChatList) {
-        setAlpha(messageObject.messageOwner != null && messageObject.messageOwner.localDeleted ? 0.45f : 1f);
+        recgramSetDeletedDim(messageObject.messageOwner != null && messageObject.messageOwner.localDeleted);
         if (messageObject.checkLayout() || currentPosition != null && lastHeight != AndroidUtilities.displaySize.y) {
             currentMessageObject = null;
         }
@@ -23641,8 +23641,28 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return super.getAlpha();
     }
 
+    // RecGram: удалённые сообщения (сохранённые при «Сохранять удалённое») показываются
+    // полупрозрачными. Множитель держится здесь, а не одним setAlpha(0.45f) при заполнении
+    // ячейки: ChatListItemAnimator в конце анимаций при прокрутке и подгрузке ленты ставит
+    // ячейке setAlpha(1f), и сообщение мигало обычным до следующего заполнения. Теперь
+    // любое setAlpha(a) даёт a * 0.45; getAlpha() возвращает итоговую прозрачность —
+    // по ней ChatActivity рисует время, имя и реакции, вынесенные за пределы ячейки.
+    private static final float RECGRAM_DELETED_ALPHA = 0.45f;
+    private float recgramDeletedDim = 1f;
+    private float recgramRequestedAlpha = 1f;
+
+    private void recgramSetDeletedDim(boolean deleted) {
+        float dim = deleted ? RECGRAM_DELETED_ALPHA : 1f;
+        if (dim != recgramDeletedDim) {
+            recgramDeletedDim = dim;
+            setAlpha(recgramRequestedAlpha);
+        }
+    }
+
     @Override
     public void setAlpha(float alpha) {
+        recgramRequestedAlpha = alpha;
+        alpha *= recgramDeletedDim;
         if ((alpha == 1f) != (getAlpha() == 1)) {
             invalidate();
         }
