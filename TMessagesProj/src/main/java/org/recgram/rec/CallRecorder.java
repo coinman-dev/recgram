@@ -115,6 +115,19 @@ public final class CallRecorder {
 
     // ---- данные из WebRTC ----
 
+    /** Слушатель звука звонка; модуль WebRTC зовёт его через org.webrtc.audio.RecGramAudioTap. */
+    public static final org.webrtc.audio.RecGramAudioTap.Listener TAP = new org.webrtc.audio.RecGramAudioTap.Listener() {
+        @Override
+        public void onMic(ByteBuffer buf, int bytes, int sampleRate, int channels) {
+            CallRecorder.onMic(buf, bytes, sampleRate, channels);
+        }
+
+        @Override
+        public void onPlayout(ByteBuffer buf, int bytes, int sampleRate, int channels) {
+            CallRecorder.onPlayout(buf, bytes, sampleRate, channels);
+        }
+    };
+
     public static void onMic(ByteBuffer buf, int bytes, int sampleRate, int channels) {
         VoiceNotice.process(buf, bytes, sampleRate, channels); // голосовое предупреждение вместо микрофона
         CallRecorder r = active;

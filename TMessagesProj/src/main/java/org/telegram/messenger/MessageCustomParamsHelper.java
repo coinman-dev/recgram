@@ -29,6 +29,8 @@ public class MessageCustomParamsHelper {
             !message.voiceTranscriptionRated &&
             !message.voiceTranscriptionForce &&
             message.voiceTranscriptionId == 0 &&
+            !message.voiceTranscriptionLocal &&
+            message.voiceTranscriptionWords == null &&
             !message.premiumEffectWasPlayed &&
             message.originalLanguage == null &&
             message.translatedToLanguage == null &&
@@ -48,6 +50,8 @@ public class MessageCustomParamsHelper {
         toMessage.voiceTranscriptionForce = fromMessage.voiceTranscriptionForce;
         toMessage.voiceTranscriptionRated = fromMessage.voiceTranscriptionRated;
         toMessage.voiceTranscriptionId = fromMessage.voiceTranscriptionId;
+        toMessage.voiceTranscriptionLocal = fromMessage.voiceTranscriptionLocal;
+        toMessage.voiceTranscriptionWords = fromMessage.voiceTranscriptionWords;
         toMessage.premiumEffectWasPlayed = fromMessage.premiumEffectWasPlayed;
         toMessage.originalLanguage = fromMessage.originalLanguage;
         toMessage.translatedToLanguage = fromMessage.translatedToLanguage;
@@ -98,6 +102,13 @@ public class MessageCustomParamsHelper {
     private static class Params_v1 extends TLObject {
 
         private final static int VERSION = 1;
+        // RecGram: «удалено» (сохранённое при «Сохранять удалённое»). До RecGram 1.0.2 оно
+        // лежало в FLAG_15, но в Telegram 13.4 FLAG_15 занят расшифровкой голосовых, а FLAG_16 —
+        // её словами. Теперь «удалено» в старшем бите, подальше от новых флагов Telegram, а
+        // RECGRAM_FLAG_LAYOUT_2 отмечает записи нового вида. Без этой метки запись сделана
+        // RecGram ≤ 1.0.1: там FLAG_15 означает «удалено», а расшифровки в FLAG_15/16 не было.
+        private final static int RECGRAM_FLAG_LAYOUT_2 = 1 << 29;
+        private final static int RECGRAM_FLAG_LOCAL_DELETED = 1 << 30;
         final TLRPC.Message message;
         int flags = 0;
 
@@ -123,7 +134,10 @@ public class MessageCustomParamsHelper {
 
             flags = setFlag(flags, FLAG_13, message.translatedRichMessage != null);
             flags = setFlag(flags, FLAG_14, isCommentEncryptionPreparing(message));
-            flags = setFlag(flags, FLAG_15, message.localDeleted);
+            flags = setFlag(flags, FLAG_15, message.voiceTranscriptionLocal);
+            flags = setFlag(flags, FLAG_16, message.voiceTranscriptionWords != null);
+            flags = setFlag(flags, RECGRAM_FLAG_LOCAL_DELETED, message.localDeleted);
+            flags |= RECGRAM_FLAG_LAYOUT_2;
         }
 
         @Override
@@ -176,12 +190,25 @@ public class MessageCustomParamsHelper {
             if (hasFlag(flags, FLAG_13)) {
                 message.translatedRichMessage.serializeToStream(stream);
             }
+            if (hasFlag(flags, FLAG_16)) {
+                stream.writeInt32(message.voiceTranscriptionWords.length);
+                for (int w : message.voiceTranscriptionWords) {
+                    stream.writeInt32(w);
+                }
+            }
         }
 
         @Override
         public void readParams(InputSerializedData stream, boolean exception) {
             flags = stream.readInt32(true);
-            message.localDeleted = hasFlag(flags, FLAG_15);
+            if (!hasFlag(flags, RECGRAM_FLAG_LAYOUT_2)) {
+                // запись RecGram ≤ 1.0.1 (Telegram ≤ 13.2): перевести в нынешний вид
+                final boolean oldDeleted = hasFlag(flags, FLAG_15);
+                flags &= ~(FLAG_15 | FLAG_16);
+                flags = setFlag(flags, RECGRAM_FLAG_LOCAL_DELETED, oldDeleted);
+                flags |= RECGRAM_FLAG_LAYOUT_2;
+            }
+            message.localDeleted = hasFlag(flags, RECGRAM_FLAG_LOCAL_DELETED);
             if (message.action instanceof TLRPC.TL_messageActionGramTransfer) {
                 final TLRPC.TL_messageActionGramTransfer action = (TLRPC.TL_messageActionGramTransfer) message.action;
                 // An update may carry ciphertext while storage still has the old local params.
@@ -231,6 +258,16 @@ public class MessageCustomParamsHelper {
             }
             if (hasFlag(flags, FLAG_13)) {
                 message.translatedRichMessage = TL_iv.RichMessage.TLdeserialize(stream, stream.readInt32(exception), exception);
+            }
+            message.voiceTranscriptionLocal = hasFlag(flags, FLAG_15);
+            if (hasFlag(flags, FLAG_16)) {
+                final int n = stream.readInt32(exception);
+                message.voiceTranscriptionWords = new int[n];
+                for (int i = 0; i < n; i++) {
+                    message.voiceTranscriptionWords[i] = stream.readInt32(exception);
+                }
+            } else {
+                message.voiceTranscriptionWords = null;
             }
         }
 
