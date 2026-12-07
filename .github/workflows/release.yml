@@ -1,5 +1,6 @@
 # RecGram: подписанный APK по тегу v* (публикуется в Releases) или вручную (только артефакт).
 # v1.2.3 — стабильный релиз, v1.2.3-beta.1 / v1.2.3-rc.1 — пререлиз.
+# Описание релиза — recgram/release-notes/<тег>.md (для стабильного релиза обязательно).
 # Ключ подписи — в секретах репозитория (см. secrets/README.md, раздел «GitHub Actions»).
 name: Release
 
@@ -41,6 +42,17 @@ jobs:
             exit 1
           fi
           echo "RecGram $VER"
+          # Описание релиза — recgram/release-notes/<тег>.md; для стабильного релиза обязательно,
+          # проверяем до сборки, чтобы не тратить на неё время зря
+          NOTES="recgram/release-notes/$GITHUB_REF_NAME.md"
+          if [ -s "$NOTES" ]; then
+            echo "Описание: $NOTES"
+          elif [ "$TAG" = "${TAG%%-*}" ]; then
+            echo "::error::Нет описания релиза $NOTES — допишите его и поставьте тег заново"
+            exit 1
+          else
+            echo "Описания $NOTES нет — для пререлиза будет только список изменений"
+          fi
 
       - uses: actions/setup-java@v6
         with:
@@ -137,4 +149,9 @@ jobs:
         run: |
           PRE=""
           case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" "$APK_NAME" SHA256SUMS.txt $PRE --title "RecGram $GITHUB_REF_NAME" --generate-notes
+          NOTES="recgram/release-notes/$GITHUB_REF_NAME.md"
+          if [ -s "$NOTES" ]; then
+            gh release create "$GITHUB_REF_NAME" "$APK_NAME" SHA256SUMS.txt $PRE --title "RecGram $GITHUB_REF_NAME" --notes-file "$NOTES"
+          else
+            gh release create "$GITHUB_REF_NAME" "$APK_NAME" SHA256SUMS.txt $PRE --title "RecGram $GITHUB_REF_NAME" --generate-notes
+          fi

@@ -69,7 +69,7 @@ jobs:
           1. \`git fetch https://github.com/$UPSTREAM.git master\` и \`git merge FETCH_HEAD\` в отдельной ветке, разрешить конфликты.
           2. \`git submodule update --init --recursive\`, собрать: \`python -I recgram/tools/build_apk.py --install\`.
           3. Проверить на телефоне вход, звонки и запись, обход блокировок, экспорт.
-          4. Поднять \`RECGRAM_VERSION\` в gradle.properties и выпустить тег \`v<версия>\`.
+          4. Поднять \`RECGRAM_VERSION\` в gradle.properties, написать описание \`recgram/release-notes/v<версия>.md\` и выпустить тег \`v<версия>\`.
 
           Issue создан автоматически workflow «Upstream Telegram».
           EOF
