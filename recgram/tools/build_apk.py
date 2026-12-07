@@ -9,10 +9,12 @@
     python -I recgram/tools/build_apk.py --xray       пересобрать Xray и AmneziaWG, даже если они уже есть
     python -I recgram/tools/build_apk.py --force      собрать, даже если есть незапушенные правки
 
+Собирается текущая ветка D:-копии (main или dev): WSL переключается на неё же.
+
 Что делает:
-1. Проверяет рабочую копию: WSL собирает то, что лежит в origin/main, поэтому незакоммиченные
+1. Проверяет рабочую копию: WSL собирает то, что лежит в origin/<ветка>, поэтому незакоммиченные
    и незапушенные правки в APK не попадут — скрипт останавливается и подсказывает, что сделать.
-2. В WSL (~/Development/recgram): git pull --ff-only, обновление подмодулей.
+2. В WSL (~/Development/recgram): переход на ту же ветку, git merge --ff-only, обновление подмодулей.
 3. Xray-core (VLESS): recgram/tools/build_xray.sh, если libxray.so нет для нужного ABI
    или в скрипте сменилась версия (XRAY_TAG); AmneziaWG: recgram/tools/build_awg.sh, если нет libawg.so
    или сменились исходники recgram/awg.
@@ -65,27 +67,30 @@ def wsl_bash(script, stream=False):
 
 
 def check_local(force):
-    """Всё ли, что есть в D:, уже на GitHub."""
+    """Всё ли, что есть в D:, уже на GitHub. Возвращает ветку, которую собирать."""
     run(["git", "fetch", "-q", "origin"])
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    if not re.fullmatch(r"[A-Za-z0-9._/-]+", branch) or branch == "HEAD":
+        sys.exit(f"Не понимаю, какую ветку собирать (сейчас: {branch}). Перейдите на main или dev.")
+    if not git("rev-parse", "-q", "--verify", f"origin/{branch}"):
+        sys.exit(f"Ветки {branch} нет на GitHub — сделайте git push -u origin {branch}")
     problems = []
     dirty = [l for l in git("status", "--porcelain").splitlines() if l.strip()]
     if dirty:
         problems.append("незакоммиченные изменения:\n      " + "\n      ".join(dirty[:15])
                         + ("\n      …" if len(dirty) > 15 else ""))
-    branch = git("rev-parse", "--abbrev-ref", "HEAD")
-    if branch != "main":
-        problems.append(f"текущая ветка {branch}, а WSL собирает main")
-    ahead = git("rev-list", "--count", "origin/main..HEAD") or "0"
+    ahead = git("rev-list", "--count", f"origin/{branch}..HEAD") or "0"
     if ahead != "0":
         problems.append(f"{ahead} коммит(ов) не запушено — сделайте git push")
     if problems:
-        print("⚠ В сборку попадёт только то, что лежит на GitHub (origin/main). Сейчас:")
+        print(f"⚠ В сборку попадёт только то, что лежит на GitHub (origin/{branch}). Сейчас:")
         for p in problems:
             print("   • " + p)
         if not force:
             print("Закоммитьте и запушьте правки, либо запустите с --force, чтобы собрать без них.")
             sys.exit(2)
         print("   --force: собираю без этих правок.\n")
+    return branch
 
 
 def main():
@@ -103,8 +108,8 @@ def main():
     started = time.time()
 
     print("1/5 Проверка рабочей копии")
-    check_local(a.force)
-    print("   на GitHub:", git("log", "--oneline", "-1", "origin/main"))
+    branch = check_local(a.force)
+    print(f"   ветка {branch}, на GitHub:", git("log", "--oneline", "-1", f"origin/{branch}"))
 
     print("2/5 WSL: обновление исходников")
     code, out = wsl_bash("pgrep -f '[G]radleWrapperMain' >/dev/null && echo BUSY || true")
@@ -118,8 +123,9 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   git stash push -q -m "build_apk.py $(date +%F_%T)"
 fi
 git fetch -q origin
-git checkout -q main
-git merge -q --ff-only origin/main
+git checkout -q {branch} 2>/dev/null || git checkout -q -b {branch} origin/{branch}
+git merge -q --ff-only origin/{branch}
+git submodule sync -q --recursive
 git submodule update --init --recursive -q
 git log --oneline -1""", stream=True)
     if code:

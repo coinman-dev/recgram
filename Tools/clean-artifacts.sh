@@ -19,6 +19,7 @@
 #   - TMessagesProj/build и TMessagesProj/.cxx — нативная сборка (вместе это
 #     больше 20 ГБ; пересборка C++ после чистки — около часа);
 #   - TMessagesProj_App*/build, папки afat/, TMessagesProj/jni/ffmpeg/build_android;
+#   - TMessagesProj_Modules/webrtc/build (Java-часть WebRTC, отдельный модуль с 13.4);
 #   - build/ модулей в подмодулях (media/libraries/*/build, jlatexmath/build) —
 #     только если в папке нет ни одного файла из git: в подмодулях бывают
 #     папки build с исходниками (openh264/build, boringssl/util/build);
@@ -91,13 +92,14 @@ ARTIFACT_DIRS=(
   "TMessagesProj_AppStandalone/build"
   "TMessagesProj_AppStandalone/afat"
   "TMessagesProj_AppTests/build"
+  "TMessagesProj_Modules/webrtc/build"
   "log"
 )
 
 # build/ модулей в подмодулях: удаляются, только если в них нет файлов из git.
 SUBMODULE_BUILD_GLOBS=(
   "TMessagesProj_Modules/media/libraries/*/build"
-  "TMessagesProj/lib/jlatexmath/*/build"
+  "TMessagesProj_Modules/jlatexmath/*/build"
 )
 
 # Собранные Xray и AmneziaWG (recgram/tools/build_xray.sh, build_awg.sh) и их метки.
