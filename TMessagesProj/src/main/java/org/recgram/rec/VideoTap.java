@@ -195,7 +195,7 @@ final class VideoTap {
                 pts = lastPtsNs + 1000;
             }
             lastPtsNs = pts;
-            egl.swapBuffers(pts, false);
+            egl.swapBuffers(pts);
         } catch (Throwable e) {
             FileLog.e(e);
         }
@@ -206,7 +206,7 @@ final class VideoTap {
         if (fw <= 0 || fh <= 0) return;
         float scale = Math.max((float) W / fw, (float) H / fh);
         int vw = Math.round(fw * scale), vh = Math.round(fh * scale);
-        frameDrawer.drawFrame(f, drawer, null, (W - vw) / 2, (H - vh) / 2, vw, vh, false, false);
+        frameDrawer.drawFrame(f, drawer, null, (W - vw) / 2, (H - vh) / 2, vw, vh);
     }
 
     private void drawPip(VideoFrame f) {
@@ -216,7 +216,7 @@ final class VideoTap {
         int ph = pw * fh / fw;
         int margin = 24;
         // В GL ось Y снизу вверх: окно в правом верхнем углу
-        frameDrawer.drawFrame(f, drawer, null, W - pw - margin, H - ph - margin, pw, ph, false, false);
+        frameDrawer.drawFrame(f, drawer, null, W - pw - margin, H - ph - margin, pw, ph);
     }
 
     // ---- кодировщик ----

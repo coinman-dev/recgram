@@ -592,7 +592,7 @@ public class OSMDroidMapsProvider implements IMapsProvider {
         }
 
         @Override
-        public void setRotation(int rotation) {
+        public void setRotation(float rotation) {
             this.marker.setRotation(rotation);
         }
 
